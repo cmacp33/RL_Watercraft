@@ -1,0 +1,55 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same PR cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    # ROS Noetic provides rospy, so the goal-hold env tests run instead of skipping.
+    container: ros:noetic
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        # libgl1/libglib2.0-0 are needed to import OpenCV (deploy vision tests).
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3-pip ros-noetic-gazebo-msgs libgl1 libglib2.0-0
+      - name: Python packages
+        # Ubuntu 20.04's pip is too old for editable installs from pyproject.toml.
+        run: |
+          python3 -m pip install -U pip
+          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install -e '.[train,sim,hardware]' pytest
+      - name: Run tests
+        run: |
+          source /opt/ros/noetic/setup.bash
+          python3 -m pytest tests -q
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/*/platformio.ini') }}
+      - run: pip install platformio
+      - name: Build transmitter
+        run: pio run -d firmware/transmitter
+      - name: Build receiver
+        run: pio run -d firmware/receiver
