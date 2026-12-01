@@ -7,7 +7,7 @@ def main():
     import numpy as np
     import torch
     from watercraft.logging import create_run
-    from watercraft.sim_env import make, close
+    from watercraft.sim_env import make, make_vector, close
     from watercraft.algorithms import get
     from watercraft.policy import torch_load
     settings = resolve('train')
@@ -42,7 +42,8 @@ def main():
     torch.manual_seed(options['seed'])
     env = None
     try:
-        env = make(settings, options['seed'])
+        # PPO steps sim.pools pools together; the other algorithms run one episode at a time in one pool.
+        env = (make_vector if options['algorithm'] == 'ppo' else make)(settings, options['seed'])
         if not resume:
             directory = create_run(settings)
         train(settings, env, directory, resume)

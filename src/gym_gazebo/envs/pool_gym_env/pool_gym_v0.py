@@ -50,12 +50,21 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		self._latest_model_states = None
 		rospy.Subscriber('/gazebo/model_states', ModelStates, self._on_model_states, queue_size=1)
 
-		# misc
-		self._seed()
-
 		# define action and observation spaces
 		self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
 		self.observation_space = spaces.Box(-1.0, 1.0, shape=(6,), dtype=np.float32)
+
+		self._init_task()
+
+	def _init_task(self):
+		"""Task settings and per-episode state of one pool: everything that needs no Gazebo connection.
+		The many-pool environment (pool_vec_v0.py) builds one of these per pool."""
+		# misc
+		self._seed()
+
+		# World position of this pool's centre. Goals, the spawn point and the observation are
+		# relative to it; the single pool is at the world origin.
+		self.origin_xy_m = (0.0, 0.0)
 
 		self.goal = np.array([12.0, 12.0], dtype=np.float32)
 		self.position_scale_m = POSITION_SCALE_M # shared with the real boat via policy_contract
@@ -203,8 +212,8 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		offset_x = self.marker_offset_x_m * math.cos(yaw)
 		offset_y = self.marker_offset_x_m * math.sin(yaw)
 		yaw_rate = twist.angular.z
-		marker_x = pose.position.x + offset_x
-		marker_y = pose.position.y + offset_y
+		marker_x = pose.position.x - self.origin_xy_m[0] + offset_x
+		marker_y = pose.position.y - self.origin_xy_m[1] + offset_y
 		marker_velocity_x = twist.linear.x - yaw_rate * offset_y
 		marker_velocity_y = twist.linear.y + yaw_rate * offset_x
 		return policy_observation(
@@ -299,9 +308,15 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		rospy.sleep(self.control_period_s)
 		self.pause() # pause physics right away so the step lasts ~control_period_s of sim time
 		time.sleep(0.003) # wall-clock: let the last pre-pause model_states message arrive (rospy.sleep would hang while paused)
-		self.prev_state = self.state
-		self.state = self.get_state(wait_fresh=False)
+		state = self.get_state(wait_fresh=False)
 		sim_dt = rospy.get_time() - step_start # > control_period_s if pausing lags behind fast physics
+		return self._score_step(state, action, sim_dt)
+
+	def _score_step(self, state, action, sim_dt):
+		"""Reward, done flag and info for the step that ended in state (the true, noise-free
+		observation), after action was applied. Shared with the many-pool environment (pool_vec_v0.py)."""
+		self.prev_state = self.state
+		self.state = state
 
 		# compute reward (the hold count comes first: the goal bonus depends on it)
 		self.update_hold(self.state)
@@ -395,6 +410,11 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		# drop the cached topic message so step() can never reuse one from the previous episode
 		self._latest_model_states = None
 
+		return self._begin_episode(pose, twist)
+
+	def _begin_episode(self, pose, twist):
+		"""Start an episode with the boat at rest at pose: pick the goal, clear the counters and
+		return the first observation. Shared with the many-pool environment (pool_vec_v0.py)."""
 		# goal is read when building the observation, so pick it first
 		if self.random_goals:
 			self.goal = self.sample_goal()

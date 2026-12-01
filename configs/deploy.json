@@ -22,20 +22,20 @@
   "print_full_transforms": false,
   "max_action": 1.0,
   "goal": [
-    -0.25,
-    0
+    0.0,
+    0.0
   ],
-  "goal_heading_deg": 0.0,
+  "goal_heading_deg": 90.0,
   "goal_radius_m": 0.05,
   "controller": "policy",
-  "policy_weights": "runs/ppo_hold_1119/checkpoints/best.npz",
-  "heading_tolerance_deg": 12.0,
+  "policy_weights": "runs/ppo_heading15_1126/checkpoints/best.npz",
+  "heading_tolerance_deg": 5.0,
   "forward_command": 100,
   "turn_command_min": 50,
   "turn_command_max": 90,
   "turn_kp": 1.0,
   "motor_calibration": {
-    "swap_channels": true,
+    "swap_channels": false,
     "left_gain": 1.0,
     "right_gain": 1.2,
     "deadband": 30,

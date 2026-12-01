@@ -69,6 +69,9 @@ def validate(settings, operation):
         integer('task', 'goal_hold_steps')
         if settings['task']['goal_hold_steps'] >= settings['task']['max_episode_steps']:
             raise ValueError('task.goal_hold_steps must be smaller than task.max_episode_steps')
+    # Pools simulated side by side in one Gazebo world (PPO training only); absent in older runs = 1.
+    if 'pools' in settings['sim']:
+        integer('sim', 'pools')
     if not isinstance(settings['sim'].get('random_start_heading', False), bool):
         raise ValueError('sim.random_start_heading must be true or false')
     mode = settings['policy'].get('heading_mode', 'bearing')
@@ -93,6 +96,9 @@ def validate(settings, operation):
     if settings['policy']['observation_size'] != 6 or settings['policy']['action_size'] != 2:
         raise ValueError('The preserved policy contract requires six observations and two actions')
     if operation == 'train':
+        if settings['train']['algorithm'] != 'ppo' and settings['sim'].get('pools', 1) != 1:
+            raise ValueError('Only ppo trains in several pools at once; set sim.pools to 1 for '
+                             + settings['train']['algorithm'])
         # The algorithm section holds only the settings of the algorithm selected in train.algorithm.
         if settings['train']['algorithm'] == 'ppo':
             for key in ('steps_per_iteration', 'learning_rate', 'clip_range', 'epochs', 'minibatch_size',
@@ -103,6 +109,9 @@ def validate(settings, operation):
             for key in ('gamma', 'gae_lambda'):
                 if not 0 < settings['algorithm'][key] <= 1:
                     raise ValueError(f'algorithm.{key} must be in (0, 1]')
+            # Every pool collects the same number of steps per iteration.
+            if settings['algorithm']['steps_per_iteration'] % settings['sim'].get('pools', 1):
+                raise ValueError('algorithm.steps_per_iteration must be a multiple of sim.pools')
             for key in ('value_coef', 'entropy_coef'):
                 if settings['algorithm'][key] < 0:
                     raise ValueError(f'algorithm.{key} must not be negative')

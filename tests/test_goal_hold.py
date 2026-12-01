@@ -154,6 +154,26 @@ class GoalHeadingTests(unittest.TestCase):
         total = sum(env.compute_reward(b, a) for a, b in zip(loop, loop[1:]))
         self.assertAlmostEqual(total, 0.0, places=5)
 
+    def test_turning_far_from_the_goal_is_nearly_free(self):
+        env = make_heading_env(100)
+        env.goal_bonus, env.spin_weight, env.heading_distance_scale_m = 0.0, 0.3, 0.05
+        def spinning(distance):
+            state = heading_state(distance, 0)
+            state[5] = 0.5
+            return state
+        near = -env.compute_reward(spinning(0.0), spinning(0.0))
+        self.assertAlmostEqual(near, 0.3 * 0.5, places=5)  # full penalty at the goal
+        # The tank is small: by 0.1 m (two scale lengths) the penalty is already down to exp(-2), ~14%.
+        far = -env.compute_reward(spinning(0.1), spinning(0.1))
+        self.assertAlmostEqual(far, near * np.exp(-2), places=5)
+
+    def test_bearing_mode_keeps_the_spin_penalty_everywhere(self):
+        env = make_env(100)
+        env.goal_bonus, env.spin_weight = 0.0, 0.3
+        state = heading_state(0.4, 0)
+        state[5] = 0.5
+        self.assertAlmostEqual(-env.compute_reward(state, state), 0.3 * 0.5, places=5)
+
 
 if __name__ == '__main__':
     unittest.main()

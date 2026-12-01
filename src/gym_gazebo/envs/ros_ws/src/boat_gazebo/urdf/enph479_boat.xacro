@@ -16,6 +16,10 @@
 -->
 <robot name="boat" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- ROS namespace of this boat's thruster topics: /<namespace>/thrusters/left_thrust_cmd.
+       The 16-pool training world spawns boat_0 ... boat_15, each with its own namespace. -->
+  <xacro:arg name="namespace" default="boat"/>
+
   <link name="base_link">
     <inertial>
       <!-- export CoM (0.04373, -0.10662, 0.083011), moved into this frame -->
@@ -148,13 +152,13 @@
       <wave_model>ocean_waves</wave_model>
     </plugin>
     <plugin name="boat_thrust_plugin" filename="libusv_gazebo_thrust_plugin.so">
-      <robotNamespace>/boat</robotNamespace>
+      <robotNamespace>/$(arg namespace)</robotNamespace>
       <thruster>
         <linkName>Left_propeller_link</linkName>
         <propJointName>Left_engine_propeller_joint</propJointName>
         <engineJointName>Left_engine_propeller_joint</engineJointName>
-        <cmdTopic>/boat/thrusters/left_thrust_cmd</cmdTopic>
-        <angleTopic>boat/thrusters/left_thrust_angle</angleTopic>
+        <cmdTopic>/$(arg namespace)/thrusters/left_thrust_cmd</cmdTopic>
+        <angleTopic>$(arg namespace)/thrusters/left_thrust_angle</angleTopic>
         <enableAngle>false</enableAngle>
         <maxForceFwd>0.075</maxForceFwd>
         <maxForceRev>-0.075</maxForceRev>
@@ -163,8 +167,8 @@
         <linkName>Right_propeller_link</linkName>
         <propJointName>Right_engine_propeller_joint</propJointName>
         <engineJointName>Right_engine_propeller_joint</engineJointName>
-        <cmdTopic>/boat/thrusters/right_thrust_cmd</cmdTopic>
-        <angleTopic>boat/thrusters/right_thrust_angle</angleTopic>
+        <cmdTopic>/$(arg namespace)/thrusters/right_thrust_cmd</cmdTopic>
+        <angleTopic>$(arg namespace)/thrusters/right_thrust_angle</angleTopic>
         <enableAngle>false</enableAngle>
         <maxForceFwd>0.075</maxForceFwd>
         <maxForceRev>-0.075</maxForceRev>

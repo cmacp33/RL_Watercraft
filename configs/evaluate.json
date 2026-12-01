@@ -1,6 +1,6 @@
 {
   "evaluate": {
-    "run": "ppo_enph479_1116",
+    "run": "ppo_spin_local_1126",
     "checkpoint": "best.npz",
     "episodes": 20,
     "seed": 0,
@@ -9,7 +9,7 @@
       0.45,
       -0.15
     ],
-    "goal_heading_deg": null,
+    "goal_heading_deg": 15,
     "random_goals": false,
     "randomize": true,
     "max_episode_steps": 100,

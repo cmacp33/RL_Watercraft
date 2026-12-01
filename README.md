@@ -103,6 +103,22 @@ Evaluation and deployment take the policy settings from the `config.json` saved
 beside the checkpoint they load, so the observation scales always match the
 weights.
 
+### Training in several pools at once (PPO)
+
+`sim.pools` in `configs/train.json` sets how many copies of the pool, each with its own boat,
+are simulated side by side in one Gazebo world (`src/gym_gazebo/envs/pool_gym_env/pool_vec_v0.py`).
+PPO steps them together: every iteration each pool takes `steps_per_iteration / sim.pools` steps,
+so `steps_per_iteration` must be a multiple of `sim.pools`. A pool whose episode ends starts its
+next one straight away, and an episode still running at the end of an iteration carries on in the
+next. SAC and cross-entropy train in one pool (`sim.pools: 1`); evaluation always uses one pool.
+
+With 16 pools the simulator delivers about 690 steps per second headless on a 28-core machine,
+against about 58 with one pool. To check a machine, run
+`GAZEBO_GUI=false PYTHONPATH=src python3 tests/pools_diagnostic.py`: it drives every boat with
+random actions for `sim.diagnostic_seconds` and prints the step rate and the simulated time per
+step, which should stay near `sim.control_period_s`. If steps run long, lower `PHYSICS_RATE_HZ`
+in `pool_vec_v0.py`.
+
 Resume training by setting `train.resume` to `runs/<name>/checkpoints/latest.pt`
 and keeping the original settings. Set `train.initialize_from` instead to start a
 new run from existing `.pth`, `.pt` or `.npz` weights.

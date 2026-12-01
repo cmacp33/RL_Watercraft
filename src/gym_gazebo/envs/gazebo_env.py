@@ -15,7 +15,8 @@ class GazeboEnv(gym.Env):
     """
     metadata = {'render.modes': ['human']}
 
-    def __init__(self, launchfile):
+    def __init__(self, launchfile, launch_args=()):
+        """launch_args: extra 'name:=value' arguments for the launch file."""
         self.last_clock_msg = Clock()
 
         random_number = random.randint(10000, 15000)
@@ -50,7 +51,7 @@ class GazeboEnv(gym.Env):
         if not os.path.exists(fullpath):
             raise IOError("File "+fullpath+" does not exist")
 
-        self._roslaunch = subprocess.Popen([sys.executable, os.path.join(ros_path, b"roslaunch"), "-p", self.port, fullpath])
+        self._roslaunch = subprocess.Popen([sys.executable, os.path.join(ros_path, b"roslaunch"), "-p", self.port, fullpath] + list(launch_args))
         print ("Gazebo launched!")
 
         self.gzclient_pid = 0

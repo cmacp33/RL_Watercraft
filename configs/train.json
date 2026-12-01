@@ -1,12 +1,12 @@
 {
   "train": {
     "algorithm": "ppo",
-    "run": "ppo_heading_1125",
+    "run": "ppo_spin_local_1126",
     "seed": 42,
     "minutes": 360,
     "max_iterations": null,
     "resume": null,
-    "initialize_from": null,
+    "initialize_from": "runs/ppo_heading_rs_1126/checkpoints/latest.pt",
     "auto_plot": true
   },
   "algorithm": {
@@ -33,8 +33,8 @@
     "goal_heading_deg": 0.0,
     "goal_radius_m": 0.08,
     "goal_hold_steps": 20,
-    "goal_heading_tolerance_deg": 30.0,
-    "heading_distance_scale_m": 0.1,
+    "goal_heading_tolerance_deg": 15.0,
+    "heading_distance_scale_m": 0.05,
     "max_episode_steps": 300,
     "distance_weight": 50.0,
     "heading_weight": 2.0,
@@ -44,6 +44,7 @@
   },
   "sim": {
     "environment_id": "GazeboPool-v0",
+    "pools": 16,
     "startup_wait_s": 2.0,
     "control_period_s": 0.1,
     "marker_offset_x_m": 0.02,
@@ -57,6 +58,7 @@
       0.18
     ],
     "random_goal_headings": true,
+    "random_start_heading": true,
     "domain_randomization": true,
     "dr_ranges": {
       "motor_gain": [

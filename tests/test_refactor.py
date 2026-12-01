@@ -12,6 +12,7 @@ from watercraft.policy import build, load, torch_load
 from watercraft.logging import create_run, CsvLog
 from watercraft.algorithms.xentropy import train
 from watercraft.evaluate import evaluate, EVAL_FIELDS
+from test_ppo_pools import FakePools
 
 
 class FakePool:
@@ -47,7 +48,10 @@ class RefactorTests(unittest.TestCase):
         c['algorithm'] = dict(batch_size=2, percentile=70, learning_rate=0.01, noise_start=0.5, noise_end=0.1,
                               noise_decay_iterations=30, elite_memory=50, train_steps_per_iteration=1,
                               reference_speed_mps=2.0, stop_success=2, stop_iterations=3)
-        c['train'].update(max_iterations=1, auto_plot=False)
+        # train.json may point at a real run to resume or start from; these tests always start fresh
+        c['train'].update(max_iterations=1, auto_plot=False, resume=None, initialize_from=None)
+        # train.json may ask for several pools (PPO only); the cross-entropy and SAC tests use one
+        c['sim']['pools'] = 1
         return c
 
     def test_contract_and_historical_exports(self):
@@ -126,24 +130,35 @@ class RefactorTests(unittest.TestCase):
         from watercraft.results import plot_run
         c = self.settings()
         c['train']['algorithm'] = 'ppo'
+        c['sim']['pools'] = 2
         c['algorithm'] = dict(steps_per_iteration=8, learning_rate=0.0003, gamma=0.99, gae_lambda=0.95,
                               clip_range=0.2, epochs=2, minibatch_size=4, value_coef=0.5, entropy_coef=0.0,
                               max_grad_norm=0.5, initial_log_std=-0.5, reward_scale=0.1, stop_success=2,
                               stop_iterations=3)
         validate(c, 'train')
+        for bad in (dict(c, sim=dict(c['sim'], pools=3)),                 # 8 steps do not divide over 3 pools
+                    dict(c, train=dict(c['train'], algorithm='sac'))):    # only PPO trains in several pools
+            with self.assertRaises(ValueError):
+                validate(bad, 'train')
         # A timeout bootstraps from the critic (7); a reached goal does not; episodes do not leak into each other.
         advantages, returns = ppo.compute_gae(np.array([1, 1, 1, 5], dtype=np.float32), np.array([0, 0, 0, 2], dtype=np.float32),
                                               np.array([0, 0, 7, 0], dtype=np.float32), np.array([0, 0, 1, 1], dtype=bool), 1.0, 1.0)
         np.testing.assert_allclose(advantages, [10, 9, 8, 3])
         np.testing.assert_allclose(returns, [10, 9, 8, 5])
-        env = FakePool()
+        # Two pools, four steps each per iteration. Episodes last 3 steps, so each pool finishes one
+        # episode per iteration and its fourth step belongs to the next: nothing is rounded up.
+        env = FakePools(lengths=[3, 3], reached=[True, False])
         with tempfile.TemporaryDirectory() as temp:
             with patch('watercraft.logging.run_path', return_value=Path(temp) / 'ppo'):
                 directory = create_run(c)
-            self.assertEqual(ppo.train(c, env, directory)['iteration'], 1)
+            result = ppo.train(c, env, directory)
+            self.assertEqual((result['iteration'], result['env_steps'], result['episode_no']), (1, 8, 2))
             c['train']['max_iterations'] = 2
             result = ppo.train(c, env, directory, torch_load(directory / 'checkpoints/latest.pt'))
-            self.assertEqual((result['iteration'], result['env_steps']), (2, 16))
+            self.assertEqual((result['iteration'], result['env_steps'], result['episode_no']), (2, 16, 4))
+            self.assertEqual(len((directory / 'training.csv').read_text().splitlines()), 5)
+            with self.assertRaises(ValueError):  # 8 steps per iteration do not divide over 3 pools
+                ppo.train(c, FakePools(lengths=[3, 3, 3], reached=[True] * 3), directory)
             observation = np.random.RandomState(3).uniform(-1, 1, 6).astype(np.float32)
             for name in ('best', 'final'):
                 np.testing.assert_allclose(load(directory / f'checkpoints/{name}.pth', c['policy']).act(observation),

@@ -12,6 +12,9 @@
   <arg name="world_file" default="$(find boat_gazebo)/worlds/boat.world"/>
   <!-- GAZEBO_GUI=false runs headless and skips the overhead camera (faster training) -->
   <arg name="gui" default="$(optenv GAZEBO_GUI true)"/>
+  <!-- false: start the world only. The many-pool training environment (pool_vec_v0.py) passes its
+       own world_file and spawns one boat per pool itself. -->
+  <arg name="spawn_boat" default="true"/>
 
   <include file="$(find gazebo_ros)/launch/empty_world.launch">
     <arg name="world_name" value="$(arg world_file)"/>
@@ -21,12 +24,14 @@
     <arg name="gui" value="$(arg gui)"/>
   </include>
 
-  <param name="robot_description" command="$(find xacro)/xacro $(arg model)"/>
-  <node name="spawn_boat" pkg="gazebo_ros" type="spawn_model"
-        args="-param robot_description -urdf -model boat -x $(arg x) -y $(arg y) -z $(arg z)"
-        respawn="false" output="screen"/>
+  <group if="$(arg spawn_boat)">
+    <param name="robot_description" command="$(find xacro)/xacro $(arg model)"/>
+    <node name="spawn_boat" pkg="gazebo_ros" type="spawn_model"
+          args="-param robot_description -urdf -model boat -x $(arg x) -y $(arg y) -z $(arg z)"
+          respawn="false" output="screen"/>
+  </group>
 
-  <group if="$(arg gui)">
+  <group if="$(eval arg('gui') and arg('spawn_boat'))">
     <param name="camera_description" command="$(find xacro)/xacro $(arg camera)"/>
     <node name="spawn_camera" pkg="gazebo_ros" type="spawn_model"
         args="-param camera_description -urdf -model floating_camera -x 0 -y 0 -z 1.215 -R 0 -P 1.5708 -Y 0"
