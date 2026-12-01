@@ -69,6 +69,8 @@ def validate(settings, operation):
         integer('task', 'goal_hold_steps')
         if settings['task']['goal_hold_steps'] >= settings['task']['max_episode_steps']:
             raise ValueError('task.goal_hold_steps must be smaller than task.max_episode_steps')
+    if not isinstance(settings['sim'].get('random_start_heading', False), bool):
+        raise ValueError('sim.random_start_heading must be true or false')
     mode = settings['policy'].get('heading_mode', 'bearing')
     if mode not in ('bearing', 'target'):
         raise ValueError("policy.heading_mode must be 'bearing' or 'target'")

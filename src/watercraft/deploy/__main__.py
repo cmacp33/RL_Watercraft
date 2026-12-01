@@ -157,6 +157,7 @@ class MotorController:
         self.policy = NumpyPolicy(POLICY_WEIGHTS) if CONTROLLER == 'policy' else None
         self.previous_pose = None
         self.last_control = float('-inf')
+        self.next_control = float('-inf')
         self.channels = (0, 0)
         self.mode = 'calibration -> stop'
         self.log = None
@@ -168,6 +169,7 @@ class MotorController:
         self.previous_pose = None
         self.hold_count = 0
         self.last_control = float('-inf')
+        self.next_control = float('-inf')
         self.channels = send_policy_action(ser, np.zeros(2))
         self.mode = 'recalibration -> stop'
 
@@ -180,10 +182,17 @@ class MotorController:
         if not valid:
             self.previous_pose = None
             self.hold_count = 0
-        if now - self.last_control < CONTROL_PERIOD_S:
+        if now < self.next_control:
             return
         dt = now - self.last_control
         self.last_control = now
+        # This runs once per camera frame, so a tick lands on the first frame after it is due.
+        # Time the next tick from when this one was due, not from when it ran: otherwise every
+        # period rounds up to a whole number of frames (0.1 s became 0.133 s at 30 fps). After
+        # a stall, restart from now instead of sending the missed ticks in a burst.
+        self.next_control += CONTROL_PERIOD_S
+        if self.next_control <= now:
+            self.next_control = now + CONTROL_PERIOD_S
         row = {}
         if not valid:
             action = np.zeros(2)

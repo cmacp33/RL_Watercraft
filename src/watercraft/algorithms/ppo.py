@@ -9,12 +9,12 @@ import torch
 import torch.nn as nn
 from watercraft.config import path
 from watercraft.policy import build, export, torch_state
-from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS
+from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS, heading_result, mean_heading_error
 from watercraft.sim_env import stop
 
 ITERATION_FIELDS = ['iter', 'elapsed_s', 'env_steps', 'loss', 'policy_loss', 'value_loss', 'entropy',
                     'approx_kl', 'clip_fraction', 'reward_mean', 'success_rate', 'mean_final_dist_m',
-                    'mean_min_dist_m', 'mean_steps', 'noise_std']
+                    'mean_min_dist_m', 'mean_steps', 'noise_std', 'mean_final_heading_error_deg']
 LOG_STD_RANGE = (-3.0, 0.5)  # exploration noise stays between about 0.05 and 1.65
 
 
@@ -75,7 +75,8 @@ def collect_rollout(env, model, steps_wanted, goal_radius_m):
                 minimum = min(minimum, info['goal_dist_m'])
                 observation = next_observation
             episodes.append(dict(reward=total, steps=steps, start_dist=start, final_dist=info['goal_dist_m'],
-                                 min_dist=minimum, reached=reached, goal=list(map(float, pool.goal))))
+                                 min_dist=minimum, reached=reached, goal=list(map(float, pool.goal)),
+                                 heading=heading_result(pool, info)))
             stop(env)
     finally:
         stop(env)
@@ -185,7 +186,8 @@ def train(settings, env, directory, resume=None):
                 episode_log.write(iter=iteration, episode=state['episode_no'], total_reward=episode['reward'],
                     steps=episode['steps'], start_dist_m=episode['start_dist'], final_dist_m=episode['final_dist'],
                     min_dist_m=episode['min_dist'], reached=int(episode['reached']), goal_x_m=episode['goal'][0],
-                    goal_y_m=episode['goal'][1], noise_std=noise, elapsed_s=state['elapsed_s'])
+                    goal_y_m=episode['goal'][1], noise_std=noise, elapsed_s=state['elapsed_s'],
+                    **episode['heading'])
                 state['episode_no'] += 1
                 state['total_goals'] += int(episode['reached'])
             success = float(np.mean([e['reached'] for e in episodes]))
@@ -201,7 +203,8 @@ def train(settings, env, directory, resume=None):
                 iter=iteration, elapsed_s=state['elapsed_s'], env_steps=state['env_steps'],
                 reward_mean=float(np.mean([e['reward'] for e in episodes])), success_rate=success,
                 mean_final_dist_m=final_distance, mean_min_dist_m=float(np.mean([e['min_dist'] for e in episodes])),
-                mean_steps=float(np.mean([e['steps'] for e in episodes])), noise_std=noise)
+                mean_steps=float(np.mean([e['steps'] for e in episodes])), noise_std=noise,
+                mean_final_heading_error_deg=mean_heading_error([e['heading'] for e in episodes]))
             iteration_log.write(**row)
             tb.write(iteration, row)
             print(f"Iteration {iteration}: success={success:.0%}, distance={final_distance:.3f}m, "

@@ -44,7 +44,12 @@ def torch_state(filename):
             return {key: torch.as_tensor(weights[array].copy()) for key, array in
                     [('net.0.weight', 'w0'), ('net.0.bias', 'b0'), ('net.2.weight', 'w1'), ('net.2.bias', 'b1')]}
     payload = torch_load(filename)
-    return payload.get('model', payload)
+    state = payload.get('model', payload)
+    # A PPO latest.pt holds the whole actor-critic (actor.*, critic.*, log_std); keep only the
+    # policy network, which is what every caller loads into.
+    if any(key.startswith('actor.') for key in state):
+        state = {key[len('actor.'):]: value for key, value in state.items() if key.startswith('actor.')}
+    return state
 
 
 def load(filename, config):

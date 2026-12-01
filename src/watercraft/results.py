@@ -20,6 +20,16 @@ PANELS = [
     ('reward_mean', 'Mean episode reward (not comparable across rewards)', 1.0, ''),
     ('loss', 'Training loss', 1.0, ''),
 ]
+# Shown only when a plotted run has it (runs trained with policy.heading_mode 'target').
+HEADING_PANEL = ('mean_final_heading_error_deg', 'Final heading error (size)', 1.0, 'deg')
+
+
+def _number(text):
+    """CSV cell -> float; blank cells (columns a run does not use) become nan."""
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return float('nan')
 
 
 def rolling_mean(values, window):
@@ -39,7 +49,7 @@ def load_run(run_dir):
         rows = list(csv.DictReader(f))
     if not rows:
         return None
-    data = {key: np.array([float(r[key]) for r in rows]) for key in rows[0]}
+    data = {key: np.array([_number(r[key]) for r in rows]) for key in rows[0]}
     config_path = os.path.join(run_dir, 'config.json')
     config = json.loads(Path(config_path).read_text()) if os.path.exists(config_path) else {}
     summary = Path(run_dir) / 'summary.json'
@@ -58,19 +68,27 @@ def render_training(run_dirs, output, x="minutes", smooth=3):
         print("No runs with iterations.csv found.")
         return
 
-    fig, axes = plt.subplots(2, 3, figsize=(16, 8.5))
+    panels = list(PANELS)
+    if any(np.isfinite(run.get(HEADING_PANEL[0], np.array([np.nan]))).any() for run in runs):
+        panels.insert(3, HEADING_PANEL)
+    columns = (len(panels) + 1) // 2
+    fig, axes = plt.subplots(2, columns, figsize=(16 * columns / 3, 8.5))
+    for ax in axes.flat[len(panels):]:
+        ax.set_visible(False)
     colors = plt.rcParams['axes.prop_cycle'].by_key()['color']
     for i, run in enumerate(runs):
         color = colors[i % len(colors)]
         x = run['elapsed_s'] / 60 if args.x == 'minutes' else run['iter']
-        for ax, (key, title, scale, unit) in zip(axes.flat, PANELS):
+        for ax, (key, title, scale, unit) in zip(axes.flat, panels):
+            if key not in run:
+                continue  # e.g. a run without a goal heading next to one with
             y = run[key] * scale
             if args.smooth > 1:
                 ax.plot(x, y, color=color, alpha=0.25, linewidth=1)
             ax.plot(x, rolling_mean(y, args.smooth), color=color, linewidth=2,
-                    label=run['label'] if key == PANELS[0][0] else None)
+                    label=run['label'] if key == panels[0][0] else None)
 
-    for ax, (key, title, scale, unit) in zip(axes.flat, PANELS):
+    for ax, (key, title, scale, unit) in zip(axes.flat, panels):
         ax.set_title(title)
         ax.set_xlabel('training iteration' if args.x == 'iter' else 'minutes')
         if unit:

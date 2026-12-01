@@ -29,6 +29,8 @@ def make(settings, seed):
         pool.goal_hold_steps = settings['task'].get('goal_hold_steps', 1)
         pool.goal = np.asarray(settings['task']['goal'], dtype=np.float32)
         # Runs saved before heading targets existed steer by the bearing to the goal, with no heading condition.
+        # Runs saved before this setting existed always started facing +x.
+        pool.random_start_heading = settings['sim'].get('random_start_heading', False)
         pool.heading_mode = settings['policy'].get('heading_mode', 'bearing')
         if pool.heading_mode == 'target':
             pool.goal_heading = math.radians(settings['task']['goal_heading_deg'])

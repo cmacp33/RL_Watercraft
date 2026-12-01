@@ -8,12 +8,13 @@ import numpy as np
 import torch
 from watercraft.config import load
 from watercraft.policy import Net, export, build, TorchPolicy, torch_state
-from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS, ITERATION_FIELDS
+from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS, ITERATION_FIELDS, heading_result, mean_heading_error
 from watercraft.sim_env import stop
 
 _CONFIG = load('algorithm')
 REF_SPEED_MPS = _CONFIG.get('reference_speed_mps', 2.0)  # absent while train.json holds another algorithm
-Episode = namedtuple('Episode', 'reward steps start_dist final_dist min_dist reached goal')
+# heading defaults to None so elite memories pickled in older latest.pt files still load on resume
+Episode = namedtuple('Episode', 'reward steps start_dist final_dist min_dist reached goal heading', defaults=(None,))
 EpisodeStep = namedtuple('EpisodeStep', 'observation action')
 
 
@@ -58,7 +59,8 @@ def collect_episode(env, net, noise_std):
         radius = getattr(pool, 'goal_radius_m', load('task')['goal_radius_m'])
         final = pool.goal_distance_m()
         reached = bool(info['reached']) if steps else final <= radius
-        return Episode(total, steps, start, final, minimum, reached, list(map(float, pool.goal))), durations
+        return Episode(total, steps, start, final, minimum, reached, list(map(float, pool.goal)),
+                       heading_result(pool, info) if steps else heading_result(None, None)), durations
     finally:
         stop(env)
 
@@ -131,7 +133,8 @@ def train(settings, env, directory, resume=None):
                 episode_log.write(iter=iteration, episode=state['episode_no'], total_reward=episode.reward,
                     steps=len(episode.steps), start_dist_m=episode.start_dist, final_dist_m=episode.final_dist,
                     min_dist_m=episode.min_dist, reached=int(episode.reached), goal_x_m=episode.goal[0],
-                    goal_y_m=episode.goal[1], score=score, noise_std=noise, elapsed_s=state['elapsed_s'])
+                    goal_y_m=episode.goal[1], score=score, noise_std=noise, elapsed_s=state['elapsed_s'],
+                    **(episode.heading or heading_result(None, None)))
                 state['episode_no'] += 1
                 state['total_goals'] += int(episode.reached)
             success = float(np.mean([e.reached for e in batch]))
@@ -160,7 +163,8 @@ def train(settings, env, directory, resume=None):
                 mean_min_dist_m=float(np.mean([e.min_dist for e in batch])), mean_steps=float(np.mean([len(e.steps) for e in batch])),
                 train_steps_kept=sum(len(e.steps) for _, e in state['memory']), noise_std=noise,
                 score_mean=float(np.mean([v for v, _ in scored])), score_bound=float(bound), new_elites=len(elites),
-                memory_size=len(state['memory']), memory_success=float(np.mean([e.reached for _, e in state['memory']])) if state['memory'] else 0.0)
+                memory_size=len(state['memory']), memory_success=float(np.mean([e.reached for _, e in state['memory']])) if state['memory'] else 0.0,
+                mean_final_heading_error_deg=mean_heading_error([e.heading for e in batch if e.heading]))
             iteration_log.write(**row)
             tb.write(iteration, row)
             print(f"Iteration {iteration}: success={success:.0%}, distance={final_distance:.3f}m, loss={loss:.4f}")

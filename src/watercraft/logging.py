@@ -26,11 +26,26 @@ RUNS_DIR = os.path.join(REPO_DIR, 'runs')
 
 EPISODE_FIELDS = ['iter', 'episode', 'total_reward', 'steps', 'start_dist_m',
                   'final_dist_m', 'min_dist_m', 'reached', 'goal_x_m', 'goal_y_m', 'score', 'noise_std',
-                  'elapsed_s']
+                  'elapsed_s', 'goal_heading_deg', 'final_heading_error_deg']
 ITERATION_FIELDS = ['iter', 'elapsed_s', 'loss', 'reward_mean', 'reward_bound',
                     'success_rate', 'mean_final_dist_m', 'mean_min_dist_m',
                     'mean_steps', 'train_steps_kept', 'noise_std', 'score_mean', 'score_bound',
-                    'new_elites', 'memory_size', 'memory_success']
+                    'new_elites', 'memory_size', 'memory_success', 'mean_final_heading_error_deg']
+
+
+def heading_result(pool, info):
+    """Episode-end heading columns: the goal heading and the signed error to it (degrees,
+    counterclockwise positive), for runs with policy.heading_mode 'target'; blank otherwise."""
+    if getattr(pool, 'heading_mode', 'bearing') != 'target':
+        return {'goal_heading_deg': '', 'final_heading_error_deg': ''}
+    return {'goal_heading_deg': math.degrees(pool.goal_heading),
+            'final_heading_error_deg': float(info['heading_error_deg'])}
+
+
+def mean_heading_error(results):
+    """Mean size of the final heading error over episodes' heading_result()s; blank if none have one."""
+    errors = [abs(r['final_heading_error_deg']) for r in results if r['final_heading_error_deg'] != '']
+    return float(sum(errors) / len(errors)) if errors else ''
 
 
 def goal_distance_m(env, obs):
@@ -104,6 +119,7 @@ class TensorBoardLog:
         'mean_final_dist_m': 'task/final_dist_m',
         'mean_min_dist_m': 'task/closest_dist_m',
         'mean_steps': 'task/episode_steps',
+        'mean_final_heading_error_deg': 'task/final_heading_error_deg',
         'reward_mean': 'reward/mean',
         'reward_bound': 'reward/bound',
         'loss': 'train/loss',
@@ -134,7 +150,8 @@ class TensorBoardLog:
         if self._writer is None:
             return
         for key, chart in self.CHARTS.items():
-            if key in row:
+            # blank ('') and nan values (e.g. heading error in a run without a goal heading) are skipped
+            if isinstance(row.get(key), (int, float)) and math.isfinite(row[key]):
                 self._writer.add_scalar(chart, row[key], step)
         self._writer.flush()
 
@@ -147,10 +164,15 @@ class CsvLog:
     """Append rows to a CSV, flushing each one so Ctrl-C loses nothing."""
 
     def __init__(self, path, fields, append=False):
-        self.fields = fields
         has_rows = append and os.path.exists(path) and os.path.getsize(path) > 0
+        if has_rows:
+            # Resuming a file written by older code: keep its columns, or every new row would be
+            # shifted against the header. Columns the old file lacks are dropped from new rows.
+            with open(path, newline="") as existing:
+                fields = next(csv.reader(existing), None) or fields
+        self.fields = fields
         self._file = open(path, "a" if append else "w", newline="")
-        self._writer = csv.DictWriter(self._file, fieldnames=fields)
+        self._writer = csv.DictWriter(self._file, fieldnames=fields, extrasaction="ignore")
         if not has_rows:
             self._writer.writeheader()
         self._file.flush()

@@ -7,7 +7,8 @@ import numpy as np
 from gym import spaces
 from gym_gazebo.envs import gazebo_env
 from gazebo_msgs.msg import ModelStates
-from gazebo_msgs.srv import GetModelState
+from gazebo_msgs.srv import GetModelState, SetModelState
+from gazebo_msgs.msg import ModelState
 from std_srvs.srv import Empty
 from gym.utils import seeding
 import math
@@ -37,6 +38,7 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		self.reset_proxy = rospy.ServiceProxy('/gazebo/reset_world', Empty)
 		# asks gzserver directly for the boat's current state (works while paused, never out of date)
 		self.model_state_proxy = rospy.ServiceProxy('/gazebo/get_model_state', GetModelState)
+		self.set_model_state_proxy = rospy.ServiceProxy('/gazebo/set_model_state', SetModelState)
 
 		# init pubs & subs
 		self.left_pub = rospy.Publisher('/boat/thrusters/left_thrust_cmd', Float32, queue_size=10)
@@ -120,6 +122,13 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		self.spawn_xy_m = (0.0, 0.0)
 		self.spawn_tolerance_m = 0.012
 		self.reset_attempts = 5
+
+		# Random start heading: after reset_world, turn the boat in place to a uniform random heading.
+		# Goals are limited by the pool walls (|y| <= 0.18 m from the spawn), so with the boat always
+		# facing +x a goal could never be more than 0.18 m to its side; any start heading lets the policy
+		# see goals in every direction relative to itself, as on the real boat.
+		self.random_start_heading = False
+		self.start_heading_tolerance_rad = math.radians(2.0)
 
 	def sample_randomization(self):
 		r = self.dr_ranges
@@ -251,6 +260,10 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 		else:
 			heading_reward = self.heading_weight * (heading_error_prev - heading_error_curr)
 		spin_penalty = self.spin_weight * abs(state[5]) # yaw_rate
+		if self.heading_mode == 'target':
+			# Only damp turning near the goal: a turning cost everywhere makes turning toward a goal
+			# off to the side more expensive than creeping sideways at the current heading.
+			spin_penalty *= closeness_curr
 
 		# small cost every step so standing still is never 0.0
 		reward = distance_reward + heading_reward - self.step_penalty - spin_penalty
@@ -328,6 +341,30 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 				raise RuntimeError("get_model_state failed: %s" % result.status_message)
 			time.sleep(0.2)
 
+	def _turn_boat(self, pose, yaw):
+		"""Rotate the (paused) boat in place to world heading yaw, at rest and level; return the
+		pose and twist gzserver reports afterwards, after checking it really got there."""
+		state = ModelState()
+		state.model_name = 'boat'
+		state.reference_frame = 'world'
+		state.pose.position.x = pose.position.x
+		state.pose.position.y = pose.position.y
+		state.pose.position.z = pose.position.z # keep the floating height reset_world gave it
+		state.pose.orientation.z = math.sin(yaw / 2.0)
+		state.pose.orientation.w = math.cos(yaw / 2.0)
+		rospy.wait_for_service('/gazebo/set_model_state')
+		for attempt in range(1, self.reset_attempts + 1):
+			result = self.set_model_state_proxy(state)
+			new_pose, new_twist = self._true_boat_state()
+			q = new_pose.orientation
+			got = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+			error = math.atan2(math.sin(got - yaw), math.cos(got - yaw))
+			if result.success and abs(error) <= self.start_heading_tolerance_rad:
+				return new_pose, new_twist
+			print("reset: start heading off by %.1f deg after set_model_state (attempt %d/%d): %s"
+				  % (math.degrees(error), attempt, self.reset_attempts, result.status_message))
+		raise RuntimeError("Could not set the boat's start heading after %d set_model_state calls" % self.reset_attempts)
+
 	def reset(self):
 
 		# Pause first so nothing moves between the reset and the reading below.
@@ -352,6 +389,8 @@ class GazeboPoolv0Env(gazebo_env.GazeboEnv):
 				  % (offset_m, attempt, self.reset_attempts))
 		else:
 			raise RuntimeError("Boat did not return to spawn after %d reset_world calls" % self.reset_attempts)
+		if self.random_start_heading:
+			pose, twist = self._turn_boat(pose, self.np_random.uniform(-math.pi, math.pi))
 
 		# drop the cached topic message so step() can never reuse one from the previous episode
 		self._latest_model_states = None

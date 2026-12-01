@@ -28,12 +28,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 from watercraft.config import path
 from watercraft.policy import build, export, torch_state
-from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS
+from watercraft.logging import CsvLog, TensorBoardLog, EPISODE_FIELDS, heading_result, mean_heading_error
 from watercraft.sim_env import stop
 
 ITERATION_FIELDS = ['iter', 'elapsed_s', 'env_steps', 'loss', 'actor_loss', 'alpha', 'q_mean', 'noise_std',
                     'reward_mean', 'success_rate', 'mean_final_dist_m', 'mean_min_dist_m', 'mean_steps',
-                    'buffer_size', 'eval_success_rate', 'eval_final_dist_m', 'eval_median_steps_to_goal']
+                    'buffer_size', 'eval_success_rate', 'eval_final_dist_m', 'eval_median_steps_to_goal',
+                    'mean_final_heading_error_deg']
 # eval_* are filled only on iterations that ran an evaluation (every eval_every), blank otherwise.
 LOG_STD_RANGE = (-5.0, 2.0)
 
@@ -301,12 +302,13 @@ def train(settings, env, directory, resume=None):
                 stop(env)
                 state['elapsed_s'] = previous_elapsed + time.monotonic() - started
                 episode = dict(reward=total, steps=steps, start_dist=start, final_dist=info['goal_dist_m'],
-                               min_dist=minimum, reached=reached, goal=list(map(float, pool.goal)))
+                               min_dist=minimum, reached=reached, goal=list(map(float, pool.goal)),
+                               heading=heading_result(pool, info))
                 episodes.append(episode)
                 episode_log.write(iter=iteration, episode=state['episode_no'], total_reward=total, steps=steps,
                     start_dist_m=start, final_dist_m=episode['final_dist'], min_dist_m=minimum,
                     reached=int(reached), goal_x_m=episode['goal'][0], goal_y_m=episode['goal'][1],
-                    noise_std=stats['noise_std'], elapsed_s=state['elapsed_s'])
+                    noise_std=stats['noise_std'], elapsed_s=state['elapsed_s'], **episode['heading'])
                 state['episode_no'] += 1
                 state['total_goals'] += int(reached)
 
@@ -335,7 +337,8 @@ def train(settings, env, directory, resume=None):
                        reward_mean=float(np.mean([e['reward'] for e in episodes])), success_rate=success_rate,
                        mean_final_dist_m=final_distance,
                        mean_min_dist_m=float(np.mean([e['min_dist'] for e in episodes])),
-                       mean_steps=float(np.mean([e['steps'] for e in episodes])), buffer_size=buffer.count)
+                       mean_steps=float(np.mean([e['steps'] for e in episodes])), buffer_size=buffer.count,
+                       mean_final_heading_error_deg=mean_heading_error([e['heading'] for e in episodes]))
             if evaluated:
                 row.update(eval_success_rate=state['last_eval'][0], eval_final_dist_m=state['last_eval'][1],
                            eval_median_steps_to_goal=state['last_eval'][2])
